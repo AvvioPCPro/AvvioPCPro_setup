@@ -17,6 +17,8 @@ try {
     $d = Get-Disk -Number $Disk
     # Ultimo controllo di sicurezza: mai il disco di sistema, solo dischi USB
     if ($d.BusType -ne 'USB' -or $d.IsBoot -or $d.IsSystem) { throw "Il disco $Disk non e' una chiavetta USB." }
+    # Mai un disco esterno grande (es. l'archivio delle immagini OEM)
+    if ($d.Size -gt 270000000000) { throw "Il disco $Disk e' troppo grande per essere una chiavetta: non lo formatto." }
 
     Set-Disk -Number $Disk -IsOffline $false -ErrorAction SilentlyContinue
     Set-Disk -Number $Disk -IsReadOnly $false -ErrorAction SilentlyContinue

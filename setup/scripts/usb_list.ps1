@@ -1,6 +1,6 @@
 # AvvioPC Pro Setup - elenco dei dischi USB collegati.
 # Uso: usb_list.ps1 <file di uscita>
-# Una riga per disco: numero|byte|nome|lettere|etichette|lettera AVVIOPC (vuota se assente)
+# Una riga per disco: numero|byte|nome|lettere|etichette|lettera AVVIOPC (vuota se assente)|1 se disco esterno
 # Solo ASCII nel file: l'installer lo legge come testo semplice.
 # Usa le classi Win32 (veloci): Get-Disk/Get-Volume caricano il provider Storage, che
 # puo' impiegare decine di secondi (per esempio quando un disco esterno e' in standby).
@@ -40,7 +40,8 @@ foreach ($d in @(Get-CimInstance -ClassName Win32_DiskDrive)) {
     }
     $name = & $clean $d.Model
     if (-not $name) { $name = "Disco USB $($d.Index)" }
-    $rows += "{0}|{1}|{2}|{3}|{4}|{5}" -f $d.Index, $d.Size, $name, ($letters -join ' '), (& $clean ($labels -join ' ')), $avvioLetter
+    $external = if ($d.MediaType -like 'External*') { 1 } else { 0 }
+    $rows += "{0}|{1}|{2}|{3}|{4}|{5}|{6}" -f $d.Index, $d.Size, $name, ($letters -join ' '), (& $clean ($labels -join ' ')), $avvioLetter, $external
 }
 
 # Prima un file temporaneo, poi la rinomina

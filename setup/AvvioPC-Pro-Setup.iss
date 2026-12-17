@@ -67,6 +67,7 @@ const
   ToolsUrl = '{#R2Base}/AvvioPC_Tools_Chiavetta.zip';
   ChunkSize = 4194304;          { 4 MB per blocco di copia }
   BigDiskBytes = 130000000000;  { oltre ~128 GB probabilmente non e' una chiavetta }
+  MaxStickBytes = 270000000000; { oltre ~256 GB: disco esterno, mai selezionabile }
 
 type
   TUsbDisk = record
@@ -76,6 +77,7 @@ type
     Letters: String;
     Labels: String;
     AvvioLetter: String;
+    Blocked: Boolean;
   end;
 
 var
@@ -143,6 +145,7 @@ begin
   Result := Disks[I].Name + ' - ' + SizeText(Disks[I].Size);
   if Disks[I].Letters <> '' then Result := Result + ' - ' + Disks[I].Letters;
   if Disks[I].Labels <> '' then Result := Result + ' (' + Disks[I].Labels + ')';
+  if Disks[I].Blocked then Result := Result + ' - disco esterno, escluso';
 end;
 
 function GetFileSize64(const FileName: String): Int64;
@@ -170,7 +173,7 @@ begin
     UpdateOnlyBox.Checked := False;
     UpdateOnlyBox.Enabled := False;
   end;
-  WizardForm.NextButton.Enabled := I >= 0;
+  WizardForm.NextButton.Enabled := (I >= 0) and not Disks[I].Blocked;
 end;
 
 { Elenco dei dischi USB: script PowerShell con le classi Win32. Exec con attesa
@@ -196,6 +199,8 @@ begin
       Disks[N].Letters := NextField(Line);
       Disks[N].Labels := NextField(Line);
       Disks[N].AvvioLetter := NextField(Line);
+      { i dischi esterni (anche l'archivio delle immagini OEM) si vedono ma non si possono scegliere }
+      Disks[N].Blocked := (NextField(Line) = '1') or (Disks[N].Size > MaxStickBytes);
       if Disks[N].Number >= 0 then N := N + 1 else SetArrayLength(Disks, N);
     end;
   end;
@@ -219,10 +224,16 @@ begin
   Pick := -1;
   for I := 0 to GetArrayLength(Disks) - 1 do begin
     DiskPage.Add(DiskDescription(I));
+    if Disks[I].Blocked then DiskPage.CheckListBox.ItemEnabled[I] := False;
     { una chiavetta AVVIOPC gia' pronta viene proposta per prima }
-    if (Pick < 0) and (Disks[I].AvvioLetter <> '') then Pick := I;
+    if (Pick < 0) and (Disks[I].AvvioLetter <> '') and not Disks[I].Blocked then Pick := I;
   end;
-  if (Pick < 0) and (GetArrayLength(Disks) = 1) then Pick := 0;
+  if Pick < 0 then
+    for I := 0 to GetArrayLength(Disks) - 1 do
+      if not Disks[I].Blocked then begin
+        if Pick = -1 then Pick := I else Pick := -2;
+      end;
+  if Pick < 0 then Pick := -1;
   if Pick >= 0 then begin
     DiskPage.SelectedValueIndex := Pick;
     if Disks[Pick].AvvioLetter <> '' then UpdateOnlyBox.Checked := True;
@@ -492,7 +503,7 @@ begin
   Result := True;
   if CurPageID = DiskPage.ID then begin
     I := SelectedDisk;
-    if I < 0 then begin
+    if (I < 0) or Disks[I].Blocked then begin
       MsgBox('Seleziona una chiavetta dall''elenco prima di continuare.', mbError, MB_OK);
       Result := False;
       Exit;
