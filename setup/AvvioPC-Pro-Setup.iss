@@ -266,6 +266,9 @@ end;
 
 { ----------------------------------------------------------- download }
 
+function GetTickCount: DWORD;
+  external 'GetTickCount@kernel32.dll stdcall';
+
 function RemainingText(Seconds: Integer): String;
 begin
   if Seconds < 60 then
@@ -280,25 +283,25 @@ end;
   Inno aggiorna le scritte prima di chiamare questa funzione, quindi le nostre restano. }
 function OnDownloadProgress(const Url, FileName: String; const Progress, ProgressMax: Int64): Boolean;
 var
-  Now: DWORD;
+  NowTick: DWORD;
   Elapsed: Integer;
   Inst: Extended;
   Line: String;
 begin
   Result := True;
-  Now := GetTickCount;
+  NowTick := GetTickCount;
   if (Progress = 0) or (DlStartTick = 0) then begin
-    DlStartTick := Now;
-    DlLastTick := Now;
+    DlStartTick := NowTick;
+    DlLastTick := NowTick;
     DlLastBytes := Progress;
     DlSpeed := 0;
   end;
 
-  Elapsed := Now - DlLastTick;
+  Elapsed := NowTick - DlLastTick;
   if Elapsed >= 1000 then begin
     Inst := (Progress - DlLastBytes) * 1000.0 / Elapsed;
     if DlSpeed <= 0 then DlSpeed := Inst else DlSpeed := DlSpeed * 0.7 + Inst * 0.3;
-    DlLastTick := Now;
+    DlLastTick := NowTick;
     DlLastBytes := Progress;
   end;
 
