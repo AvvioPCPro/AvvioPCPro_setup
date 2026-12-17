@@ -90,6 +90,10 @@ var
   Disks: array of TUsbDisk;
   ToolsCount: Integer;
   Refreshing: Boolean;
+  DlName: String;
+  DlStartTick, DlLastTick: DWORD;
+  DlLastBytes: Int64;
+  DlSpeed: Extended;  { byte al secondo, media mobile }
   Ejected: Boolean;
 
 { ---------------------------------------------------------------- utilita' }
@@ -262,9 +266,59 @@ end;
 
 { ----------------------------------------------------------- download }
 
+function RemainingText(Seconds: Integer): String;
+begin
+  if Seconds < 60 then
+    Result := 'meno di un minuto'
+  else if Seconds < 120 then
+    Result := 'circa 1 minuto'
+  else
+    Result := 'circa ' + IntToStr((Seconds + 30) div 60) + ' minuti';
+end;
+
+{ Testo chiaro al posto di "Download file..." e dell'URL: nome, MB, velocita', tempo rimanente.
+  Inno aggiorna le scritte prima di chiamare questa funzione, quindi le nostre restano. }
 function OnDownloadProgress(const Url, FileName: String; const Progress, ProgressMax: Int64): Boolean;
+var
+  Now: DWORD;
+  Elapsed: Integer;
+  Inst: Extended;
+  Line: String;
 begin
   Result := True;
+  Now := GetTickCount;
+  if (Progress = 0) or (DlStartTick = 0) then begin
+    DlStartTick := Now;
+    DlLastTick := Now;
+    DlLastBytes := Progress;
+    DlSpeed := 0;
+  end;
+
+  Elapsed := Now - DlLastTick;
+  if Elapsed >= 1000 then begin
+    Inst := (Progress - DlLastBytes) * 1000.0 / Elapsed;
+    if DlSpeed <= 0 then DlSpeed := Inst else DlSpeed := DlSpeed * 0.7 + Inst * 0.3;
+    DlLastTick := Now;
+    DlLastBytes := Progress;
+  end;
+
+  if ProgressMax > 0 then
+    Line := MBText(Progress) + ' di ' + MBText(ProgressMax)
+  else
+    Line := MBText(Progress) + ' scaricati';
+  if DlSpeed > 0 then begin
+    Line := Line + '  -  ' + Format('%.1f', [DlSpeed / 1048576]) + ' MB/s';
+    if ProgressMax > Progress then
+      Line := Line + '  -  ' + RemainingText(Round((ProgressMax - Progress) / DlSpeed)) + ' rimanenti';
+  end;
+  DownloadPage.SetText('Download di ' + DlName + '...', Line);
+end;
+
+procedure StartDownloadStats(const Name: String);
+begin
+  DlName := Name;
+  DlStartTick := 0;
+  DlSpeed := 0;
 end;
 
 function DownloadAll(var PpkgFile, ToolsFile: String): Boolean;
@@ -279,6 +333,7 @@ begin
 
   DownloadPage.Clear;
   DownloadPage.Add(PpkgUrl + Stamp, 'AvvioPC.ppkg', '');
+  StartDownloadStats('AvvioPC.ppkg (pacchetto AvvioPC Pro)');
   DownloadPage.Show;
   try
     try
@@ -296,6 +351,7 @@ begin
     { gli strumenti sono facoltativi: senza, la chiavetta funziona lo stesso }
     DownloadPage.Clear;
     DownloadPage.Add(ToolsUrl + Stamp, 'AvvioPC_Tools_Chiavetta.zip', '');
+    StartDownloadStats('strumenti della chiavetta');
     try
       DownloadPage.Download;
       ToolsFile := ExpandConstant('{tmp}\AvvioPC_Tools_Chiavetta.zip');
