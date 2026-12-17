@@ -26,4 +26,7 @@ foreach ($d in $disks) {
     $rows += "{0}|{1}|{2}|{3}|{4}|{5}" -f $d.Number, $d.Size, $name, ($letters -join ' '), (& $clean ($labels -join ' ')), $avvioLetter
 }
 
-Set-Content -Path $OutFile -Value $rows -Encoding ASCII
+# Prima un file temporaneo, poi la rinomina: l'installer aspetta che OutFile compaia
+$tmp = "$OutFile.tmp"
+Set-Content -Path $tmp -Value ([string]::Join("`r`n", [string[]]$rows)) -Encoding ASCII
+Move-Item -Path $tmp -Destination $OutFile -Force

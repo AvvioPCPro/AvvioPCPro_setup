@@ -84,6 +84,7 @@ var
   RefreshButton: TNewButton;
   DownloadPage: TDownloadWizardPage;
   ProgressPage: TOutputProgressWizardPage;
+  WaitPage: TOutputMarqueeProgressWizardPage;
   Disks: array of TUsbDisk;
   ToolsCount: Integer;
   Ejected: Boolean;
@@ -103,6 +104,30 @@ begin
   Result := Exec(PowerShellExe,
     '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\') + Script + '" ' + Args,
     '', SW_HIDE, ewWaitUntilTerminated, RC) and (RC = 0);
+end;
+
+{ Avvia lo script senza aspettare e anima la schermata di attesa finche' OutFile non compare }
+function RunPSWithWait(const Script, Args, OutFile: String): Boolean;
+var
+  RC, Waited: Integer;
+begin
+  Result := False;
+  ExtractTemporaryFile(Script);
+  if not Exec(PowerShellExe,
+    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\') + Script + '" ' + Args,
+    '', SW_HIDE, ewNoWait, RC) then Exit;
+  WaitPage.Show;
+  try
+    Waited := 0;
+    while (not FileExists(OutFile)) and (Waited < 90000) do begin
+      WaitPage.Animate;
+      Sleep(50);
+      Waited := Waited + 50;
+    end;
+    Result := FileExists(OutFile);
+  finally
+    WaitPage.Hide;
+  end;
 end;
 
 function NextField(var S: String): String;
@@ -184,7 +209,7 @@ begin
   OutFile := ExpandConstant('{tmp}\usb_list.txt');
   DeleteFile(OutFile);
 
-  if RunPS('usb_list.ps1', '"' + OutFile + '"') and LoadStringsFromFile(OutFile, Lines) then begin
+  if RunPSWithWait('usb_list.ps1', '"' + OutFile + '"', OutFile) and LoadStringsFromFile(OutFile, Lines) then begin
     N := 0;
     for I := 0 to GetArrayLength(Lines) - 1 do begin
       Line := Trim(Lines[I]);
@@ -436,26 +461,29 @@ begin
     'Sono elencati solo i dischi USB. Se la chiavetta non compare, inseriscila e premi "Aggiorna elenco".',
     True, True);
   DiskPage.CheckListBox.OnClickCheck := @DiskListClick;
-  DiskPage.CheckListBox.Height := DiskPage.SurfaceHeight - ScaleY(76);
-
-  UpdateOnlyBox := TNewCheckBox.Create(DiskPage);
-  UpdateOnlyBox.Parent := DiskPage.Surface;
-  UpdateOnlyBox.Top := DiskPage.CheckListBox.Top + DiskPage.CheckListBox.Height + ScaleY(8);
-  UpdateOnlyBox.Width := DiskPage.SurfaceWidth;
-  UpdateOnlyBox.Height := ScaleY(17);
-  UpdateOnlyBox.Caption := 'Chiavetta AvvioPC gia'' pronta: aggiorna senza formattare';
-
+  { dal basso verso l'alto: pulsante, casella, poi l'elenco occupa lo spazio che resta }
   RefreshButton := TNewButton.Create(DiskPage);
   RefreshButton.Parent := DiskPage.Surface;
   RefreshButton.Caption := 'Aggiorna elenco';
   RefreshButton.Width := ScaleX(120);
   RefreshButton.Height := WizardForm.NextButton.Height;
-  RefreshButton.Top := UpdateOnlyBox.Top + UpdateOnlyBox.Height + ScaleY(8);
   RefreshButton.Left := 0;
+  RefreshButton.Top := DiskPage.SurfaceHeight - RefreshButton.Height;
+
+  UpdateOnlyBox := TNewCheckBox.Create(DiskPage);
+  UpdateOnlyBox.Parent := DiskPage.Surface;
+  UpdateOnlyBox.Width := DiskPage.SurfaceWidth;
+  UpdateOnlyBox.Height := ScaleY(17);
+  UpdateOnlyBox.Top := RefreshButton.Top - ScaleY(10) - UpdateOnlyBox.Height;
+  UpdateOnlyBox.Caption := 'Chiavetta AvvioPC gia'' pronta: aggiorna senza formattare';
+
+  DiskPage.CheckListBox.Height := UpdateOnlyBox.Top - ScaleY(10) - DiskPage.CheckListBox.Top;
   RefreshButton.OnClick := @RefreshButtonClick;
 
   DownloadPage := CreateDownloadPage('Download del pacchetto',
     'Scarico l''ultima versione di AvvioPC Pro da Cloudflare R2.', @OnDownloadProgress);
+  WaitPage := CreateOutputMarqueeProgressPage('Ricerca delle chiavette',
+    'Cerco i dischi USB collegati a questo PC: ci vogliono pochi secondi.');
   ProgressPage := CreateOutputProgressPage('Preparazione della chiavetta',
     'Non togliere la chiavetta e non spegnere il PC.');
 end;
