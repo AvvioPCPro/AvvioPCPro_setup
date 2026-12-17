@@ -1,0 +1,48 @@
+name: Compila installer
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe non trovato" }
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          (Get-Item $iscc).VersionInfo.ProductVersion
+
+      - name: Compila
+        shell: pwsh
+        run: |
+          & $env:ISCC "setup\AvvioPC-Pro-Setup.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Compilazione fallita ($LASTEXITCODE)" }
+          Get-FileHash output\AvvioPC-Pro-Setup.exe -Algorithm SHA256 | Format-List
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AvvioPC-Pro-Setup
+          path: output/AvvioPC-Pro-Setup.exe
+
+      # La release pubblica parte solo quando si crea a mano un tag v* (es. v2.0.0)
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release create $tag output/AvvioPC-Pro-Setup.exe --title "AvvioPC Pro Setup $($tag.TrimStart('v'))" --notes-file docs/release-notes.md
