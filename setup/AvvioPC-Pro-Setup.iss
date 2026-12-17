@@ -173,84 +173,8 @@ begin
   WizardForm.NextButton.Enabled := I >= 0;
 end;
 
-function VStr(const V: Variant): String;
-begin
-  if VarIsNull(V) or VarIsEmpty(V) then Result := '' else Result := V;
-end;
-
-{ Elenco dei dischi USB via WMI, direttamente dall'installer: niente PowerShell,
-  risponde in circa un secondo. BusType 7 = USB (comprese le chiavette UASP). }
-function ListDisksWMI: Boolean;
-var
-  Locator, Svc, Cim, Rows, Row, Vols: Variant;
-  I, J, N, Count, DiskNo, P, Bus: Integer;
-  IsBootDisk, IsSysDisk: Boolean;
-  S, Dep, L, Lab: String;
-begin
-  Result := False;
-  SetArrayLength(Disks, 0);
-  try
-    Locator := CreateOleObject('WbemScripting.SWbemLocator');
-    Svc := Locator.ConnectServer('.', 'root\Microsoft\Windows\Storage');
-    Rows := Svc.ExecQuery('SELECT Number, Size, FriendlyName, BusType, IsBoot, IsSystem FROM MSFT_Disk');
-    Count := Rows.Count;
-    N := 0;
-    for I := 0 to Count - 1 do begin
-      Row := Rows.ItemIndex(I);
-      Bus := Row.BusType;
-      IsBootDisk := Row.IsBoot;
-      IsSysDisk := Row.IsSystem;
-      if (Bus = 7) and not IsBootDisk and not IsSysDisk then begin
-        SetArrayLength(Disks, N + 1);
-        Disks[N].Number := Row.Number;
-        Disks[N].Size := StrToInt64Def(VStr(Row.Size), 0);
-        Disks[N].Name := Trim(VStr(Row.FriendlyName));
-        if Disks[N].Name = '' then Disks[N].Name := 'Disco USB ' + IntToStr(Disks[N].Number);
-        Disks[N].Letters := '';
-        Disks[N].Labels := '';
-        Disks[N].AvvioLetter := '';
-        N := N + 1;
-      end;
-    end;
-    WaitPage.Animate;
-
-    if N > 0 then begin
-      { lettere ed etichette: partizione "Disk #N, Partition #M" -> unita' "X:" }
-      Cim := Locator.ConnectServer('.', 'root\CIMV2');
-      Rows := Cim.ExecQuery('SELECT Antecedent, Dependent FROM Win32_LogicalDiskToPartition');
-      Count := Rows.Count;
-      for I := 0 to Count - 1 do begin
-        Row := Rows.ItemIndex(I);
-        S := VStr(Row.Antecedent);
-        Dep := VStr(Row.Dependent);
-        P := Pos('Disk #', S);
-        if P = 0 then Continue;
-        Delete(S, 1, P + 5);
-        P := Pos(',', S);
-        if P = 0 then Continue;
-        DiskNo := StrToIntDef(Copy(S, 1, P - 1), -1);
-        P := Pos('DeviceID="', Dep);
-        if P = 0 then Continue;
-        L := Copy(Dep, P + 10, 1);
-        for J := 0 to N - 1 do
-          if Disks[J].Number = DiskNo then begin
-            Disks[J].Letters := Trim(Disks[J].Letters + ' ' + L + ':');
-            Lab := '';
-            Vols := Cim.ExecQuery('SELECT VolumeName FROM Win32_LogicalDisk WHERE DeviceID=''' + L + ':''');
-            if Vols.Count > 0 then Lab := Trim(VStr(Vols.ItemIndex(0).VolumeName));
-            if Lab <> '' then Disks[J].Labels := Trim(Disks[J].Labels + ' ' + Lab);
-            if CompareText(Lab, 'AVVIOPC') = 0 then Disks[J].AvvioLetter := L;
-          end;
-      end;
-    end;
-    Result := True;
-  except
-    Log('Elenco dischi via WMI non riuscito: ' + GetExceptionMessage);
-    SetArrayLength(Disks, 0);
-  end;
-end;
-
-{ Piano B, se WMI non risponde: lo script PowerShell (piu' lento) }
+{ Elenco dei dischi USB: script PowerShell con le classi Win32. Exec con attesa
+  continua a gestire i messaggi di Windows, quindi la finestra non si blocca. }
 procedure ListDisksPS;
 var
   OutFile, Line: String;
@@ -287,10 +211,7 @@ begin
   WaitPage.Show;
   try
     WaitPage.Animate;
-    if not ListDisksWMI then begin
-      WaitPage.SetText('Ricerca piu'' lenta in corso...', 'Attendi, potrebbe volerci qualche secondo.');
-      ListDisksPS;
-    end;
+    ListDisksPS;
   finally
     WaitPage.Hide;
   end;

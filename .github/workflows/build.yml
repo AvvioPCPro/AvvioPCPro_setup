@@ -25,6 +25,19 @@ jobs:
           "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           (Get-Item $iscc).VersionInfo.ProductVersion
 
+      - name: Prova degli script PowerShell (sintassi ed elenco dischi)
+        shell: powershell
+        run: |
+          foreach ($f in Get-ChildItem setup\scripts\*.ps1) {
+            $e = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e) | Out-Null
+            if ($e) { $e | Format-List; throw "Errore di sintassi in $($f.Name)" }
+          }
+          $t = Measure-Command { & powershell -NoProfile -ExecutionPolicy Bypass -File setup\scripts\usb_list.ps1 "$env:RUNNER_TEMP\usb.txt" }
+          "usb_list.ps1: $([math]::Round($t.TotalSeconds, 1)) s"
+          if (-not (Test-Path "$env:RUNNER_TEMP\usb.txt")) { throw "usb_list.ps1 non ha scritto il file" }
+          Get-Content "$env:RUNNER_TEMP\usb.txt"
+
       - name: Compila
         shell: pwsh
         run: |
