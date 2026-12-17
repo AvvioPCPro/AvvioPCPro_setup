@@ -89,6 +89,7 @@ var
   WaitPage: TOutputMarqueeProgressWizardPage;
   Disks: array of TUsbDisk;
   ToolsCount: Integer;
+  Refreshing: Boolean;
   Ejected: Boolean;
 
 { ---------------------------------------------------------------- utilita' }
@@ -210,6 +211,11 @@ procedure RefreshDisks;
 var
   I, Pick: Integer;
 begin
+  { WaitPage.Hide torna alla pagina dei dischi e richiama CurPageChanged:
+    senza questo blocco la ricerca ripartirebbe all'infinito }
+  if Refreshing then Exit;
+  Refreshing := True;
+  try
   WizardForm.NextButton.Enabled := False;
   DiskPage.CheckListBox.Items.Clear;
 
@@ -239,6 +245,9 @@ begin
     if Disks[Pick].AvvioLetter <> '' then UpdateOnlyBox.Checked := True;
   end;
   UpdateOptionState;
+  finally
+    Refreshing := False;
+  end;
 end;
 
 procedure RefreshButtonClick(Sender: TObject);
