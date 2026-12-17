@@ -106,30 +106,6 @@ begin
     '', SW_HIDE, ewWaitUntilTerminated, RC) and (RC = 0);
 end;
 
-{ Avvia lo script senza aspettare e anima la schermata di attesa finche' OutFile non compare }
-function RunPSWithWait(const Script, Args, OutFile: String): Boolean;
-var
-  RC, Waited: Integer;
-begin
-  Result := False;
-  ExtractTemporaryFile(Script);
-  if not Exec(PowerShellExe,
-    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\') + Script + '" ' + Args,
-    '', SW_HIDE, ewNoWait, RC) then Exit;
-  WaitPage.Show;
-  try
-    Waited := 0;
-    while (not FileExists(OutFile)) and (Waited < 90000) do begin
-      WaitPage.Animate;
-      Sleep(50);
-      Waited := Waited + 50;
-    end;
-    Result := FileExists(OutFile);
-  finally
-    WaitPage.Hide;
-  end;
-end;
-
 function NextField(var S: String): String;
 var
   P: Integer;
@@ -197,19 +173,94 @@ begin
   WizardForm.NextButton.Enabled := I >= 0;
 end;
 
-procedure RefreshDisks;
+function VStr(const V: Variant): String;
+begin
+  if VarIsNull(V) or VarIsEmpty(V) then Result := '' else Result := V;
+end;
+
+{ Elenco dei dischi USB via WMI, direttamente dall'installer: niente PowerShell,
+  risponde in circa un secondo. BusType 7 = USB (comprese le chiavette UASP). }
+function ListDisksWMI: Boolean;
+var
+  Locator, Svc, Cim, Rows, Row, Vols: Variant;
+  I, J, N, Count, DiskNo, P, Bus: Integer;
+  IsBootDisk, IsSysDisk: Boolean;
+  S, Dep, L, Lab: String;
+begin
+  Result := False;
+  SetArrayLength(Disks, 0);
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Svc := Locator.ConnectServer('.', 'root\Microsoft\Windows\Storage');
+    Rows := Svc.ExecQuery('SELECT Number, Size, FriendlyName, BusType, IsBoot, IsSystem FROM MSFT_Disk');
+    Count := Rows.Count;
+    N := 0;
+    for I := 0 to Count - 1 do begin
+      Row := Rows.ItemIndex(I);
+      Bus := Row.BusType;
+      IsBootDisk := Row.IsBoot;
+      IsSysDisk := Row.IsSystem;
+      if (Bus = 7) and not IsBootDisk and not IsSysDisk then begin
+        SetArrayLength(Disks, N + 1);
+        Disks[N].Number := Row.Number;
+        Disks[N].Size := StrToInt64Def(VStr(Row.Size), 0);
+        Disks[N].Name := Trim(VStr(Row.FriendlyName));
+        if Disks[N].Name = '' then Disks[N].Name := 'Disco USB ' + IntToStr(Disks[N].Number);
+        Disks[N].Letters := '';
+        Disks[N].Labels := '';
+        Disks[N].AvvioLetter := '';
+        N := N + 1;
+      end;
+    end;
+    WaitPage.Animate;
+
+    if N > 0 then begin
+      { lettere ed etichette: partizione "Disk #N, Partition #M" -> unita' "X:" }
+      Cim := Locator.ConnectServer('.', 'root\CIMV2');
+      Rows := Cim.ExecQuery('SELECT Antecedent, Dependent FROM Win32_LogicalDiskToPartition');
+      Count := Rows.Count;
+      for I := 0 to Count - 1 do begin
+        Row := Rows.ItemIndex(I);
+        S := VStr(Row.Antecedent);
+        Dep := VStr(Row.Dependent);
+        P := Pos('Disk #', S);
+        if P = 0 then Continue;
+        Delete(S, 1, P + 5);
+        P := Pos(',', S);
+        if P = 0 then Continue;
+        DiskNo := StrToIntDef(Copy(S, 1, P - 1), -1);
+        P := Pos('DeviceID="', Dep);
+        if P = 0 then Continue;
+        L := Copy(Dep, P + 10, 1);
+        for J := 0 to N - 1 do
+          if Disks[J].Number = DiskNo then begin
+            Disks[J].Letters := Trim(Disks[J].Letters + ' ' + L + ':');
+            Lab := '';
+            Vols := Cim.ExecQuery('SELECT VolumeName FROM Win32_LogicalDisk WHERE DeviceID=''' + L + ':''');
+            if Vols.Count > 0 then Lab := Trim(VStr(Vols.ItemIndex(0).VolumeName));
+            if Lab <> '' then Disks[J].Labels := Trim(Disks[J].Labels + ' ' + Lab);
+            if CompareText(Lab, 'AVVIOPC') = 0 then Disks[J].AvvioLetter := L;
+          end;
+      end;
+    end;
+    Result := True;
+  except
+    Log('Elenco dischi via WMI non riuscito: ' + GetExceptionMessage);
+    SetArrayLength(Disks, 0);
+  end;
+end;
+
+{ Piano B, se WMI non risponde: lo script PowerShell (piu' lento) }
+procedure ListDisksPS;
 var
   OutFile, Line: String;
   Lines: TArrayOfString;
-  I, N, Pick: Integer;
+  I, N: Integer;
 begin
-  WizardForm.NextButton.Enabled := False;
-  DiskPage.CheckListBox.Items.Clear;
   SetArrayLength(Disks, 0);
   OutFile := ExpandConstant('{tmp}\usb_list.txt');
   DeleteFile(OutFile);
-
-  if RunPSWithWait('usb_list.ps1', '"' + OutFile + '"', OutFile) and LoadStringsFromFile(OutFile, Lines) then begin
+  if RunPS('usb_list.ps1', '"' + OutFile + '"') and LoadStringsFromFile(OutFile, Lines) then begin
     N := 0;
     for I := 0 to GetArrayLength(Lines) - 1 do begin
       Line := Trim(Lines[I]);
@@ -223,6 +274,25 @@ begin
       Disks[N].AvvioLetter := NextField(Line);
       if Disks[N].Number >= 0 then N := N + 1 else SetArrayLength(Disks, N);
     end;
+  end;
+end;
+
+procedure RefreshDisks;
+var
+  I, Pick: Integer;
+begin
+  WizardForm.NextButton.Enabled := False;
+  DiskPage.CheckListBox.Items.Clear;
+
+  WaitPage.Show;
+  try
+    WaitPage.Animate;
+    if not ListDisksWMI then begin
+      WaitPage.SetText('Ricerca piu'' lenta in corso...', 'Attendi, potrebbe volerci qualche secondo.');
+      ListDisksPS;
+    end;
+  finally
+    WaitPage.Hide;
   end;
 
   Pick := -1;
@@ -483,7 +553,7 @@ begin
   DownloadPage := CreateDownloadPage('Download del pacchetto',
     'Scarico l''ultima versione di AvvioPC Pro da Cloudflare R2.', @OnDownloadProgress);
   WaitPage := CreateOutputMarqueeProgressPage('Ricerca delle chiavette',
-    'Cerco i dischi USB collegati a questo PC: ci vogliono pochi secondi.');
+    'Cerco i dischi USB collegati a questo PC.');
   ProgressPage := CreateOutputProgressPage('Preparazione della chiavetta',
     'Non togliere la chiavetta e non spegnere il PC.');
 end;
