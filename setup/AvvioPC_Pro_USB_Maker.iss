@@ -13,7 +13,12 @@
 ; Compilazione: GitHub Actions (.github/workflows/build.yml) oppure ISCC.exe di Inno Setup 6.
 
 #define AppVer "2.0.0"
-#define R2Base "https://pub-3250215e87014a658073fbee3eb66e1a.r2.dev/SecureDeploy_v2_Vault98231"
+; L'indirizzo del pacchetto non va mai scritto qui: il repository e' pubblico.
+; Arriva dalla variabile d'ambiente AVVIOPC_R2BASE (su GitHub: secret con lo stesso nome).
+#define R2Base GetEnv("AVVIOPC_R2BASE")
+#if R2Base == ""
+  #error Manca la variabile d'ambiente AVVIOPC_R2BASE (indirizzo R2 del pacchetto)
+#endif
 
 [Setup]
 AppId={{98231ABC-5B12-4EF8-9A34-AVVIOPCPRO01}

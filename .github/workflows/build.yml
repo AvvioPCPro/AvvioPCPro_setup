@@ -40,6 +40,8 @@ jobs:
 
       - name: Compila
         shell: pwsh
+        env:
+          AVVIOPC_R2BASE: ${{ secrets.AVVIOPC_R2BASE }}
         run: |
           & $env:ISCC "setup\AvvioPC_Pro_USB_Maker.iss"
           if ($LASTEXITCODE -ne 0) { throw "Compilazione fallita ($LASTEXITCODE)" }
