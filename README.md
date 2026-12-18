@@ -7,10 +7,11 @@ Si scarica dalla pagina [Releases](https://github.com/AvvioPCPro/AvvioPCPro_setu
 ## Cosa fa
 
 1. Elenca i dischi USB collegati e fa scegliere la chiavetta.
-2. Scarica l'ultima versione del pacchetto `AvvioPC.ppkg` e gli strumenti della chiavetta.
-3. Formatta la chiavetta (NTFS, etichetta `AVVIOPC`). Se la chiavetta è già una chiavetta AvvioPC, si può aggiornare senza formattarla.
-4. Copia il pacchetto e controlla che la copia sia identica a quella scaricata, poi aggiunge `Avvia_Installazione_Manuale.bat` e gli strumenti di servizio (ripristino, installazione manuale dei programmi, copia dei dati, raccolta dei log).
-5. Espelle la chiavetta.
+2. Chiede il codice di abbinamento del negozio: nella web app, impostazioni operatore, "Collega demone di stampa o chiavetta". Il codice vale 10 minuti e una sola volta. La chiavetta riceve poi solo i PC registrati dal proprio negozio.
+3. Scarica l'ultima versione del pacchetto `AvvioPC.ppkg` e gli strumenti della chiavetta.
+4. Formatta la chiavetta (NTFS, etichetta `AVVIOPC`). Se la chiavetta è già una chiavetta AvvioPC, si può aggiornare senza formattarla.
+5. Copia il pacchetto e controlla che la copia sia identica a quella scaricata, poi aggiunge `Avvia_Installazione_Manuale.bat` e gli strumenti di servizio (ripristino, installazione manuale dei programmi, copia dei dati, raccolta dei log). Scrive l'abbinamento in `AvvioPC_Negozio.ini`.
+6. Espelle la chiavetta.
 
 Il download avviene prima della formattazione: se la connessione cade, la chiavetta resta com'era.
 
