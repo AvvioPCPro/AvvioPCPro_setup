@@ -1,0 +1,63 @@
+name: Compila installer
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe non trovato" }
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          (Get-Item $iscc).VersionInfo.ProductVersion
+
+      - name: Prova degli script PowerShell (sintassi ed elenco dischi)
+        shell: powershell
+        run: |
+          foreach ($f in Get-ChildItem setup\scripts\*.ps1) {
+            $e = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e) | Out-Null
+            if ($e) { $e | Format-List; throw "Errore di sintassi in $($f.Name)" }
+          }
+          $t = Measure-Command { & powershell -NoProfile -ExecutionPolicy Bypass -File setup\scripts\usb_list.ps1 "$env:RUNNER_TEMP\usb.txt" }
+          "usb_list.ps1: $([math]::Round($t.TotalSeconds, 1)) s"
+          if (-not (Test-Path "$env:RUNNER_TEMP\usb.txt")) { throw "usb_list.ps1 non ha scritto il file" }
+          Get-Content "$env:RUNNER_TEMP\usb.txt"
+
+      - name: Compila
+        shell: pwsh
+        env:
+          AVVIOPC_R2BASE: ${{ secrets.AVVIOPC_R2BASE }}
+        run: |
+          & $env:ISCC "setup\AvvioPC_Pro_USB_Maker.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Compilazione fallita ($LASTEXITCODE)" }
+          Get-FileHash output\AvvioPC_Pro_USB_Maker.exe -Algorithm SHA256 | Format-List
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AvvioPC_Pro_USB_Maker
+          path: output/AvvioPC_Pro_USB_Maker.exe
+
+      # La release pubblica parte solo quando si crea a mano un tag v* (es. v2.0.0)
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release create $tag output/AvvioPC_Pro_USB_Maker.exe --title "AvvioPC Pro USB Maker $($tag.TrimStart('v'))" --notes-file docs/release-notes.md
