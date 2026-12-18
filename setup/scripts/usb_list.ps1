@@ -1,4 +1,4 @@
-# AvvioPC Pro Setup - elenco dei dischi USB collegati.
+# AvvioPC Pro USB Maker - elenco dei dischi USB collegati.
 # Uso: usb_list.ps1 <file di uscita>
 # Una riga per disco: numero|byte|nome|lettere|etichette|lettera AVVIOPC (vuota se assente)|1 se disco esterno
 # Solo ASCII nel file: l'installer lo legge come testo semplice.

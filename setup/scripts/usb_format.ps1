@@ -1,4 +1,4 @@
-# AvvioPC Pro Setup - formattazione della chiavetta.
+# AvvioPC Pro USB Maker - formattazione della chiavetta.
 # Uso: usb_format.ps1 -Disk <numero> -OutFile <file di uscita>
 # Stessa procedura di AvvioPC_USB_maker.ps1: MBR, una partizione attiva, NTFS, etichetta AVVIOPC.
 # Scrive "OK|<lettera>" oppure "ERR|<messaggio>" (solo ASCII).

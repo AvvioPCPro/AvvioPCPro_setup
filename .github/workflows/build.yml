@@ -41,14 +41,14 @@ jobs:
       - name: Compila
         shell: pwsh
         run: |
-          & $env:ISCC "setup\AvvioPC-Pro-Setup.iss"
+          & $env:ISCC "setup\AvvioPC_Pro_USB_Maker.iss"
           if ($LASTEXITCODE -ne 0) { throw "Compilazione fallita ($LASTEXITCODE)" }
-          Get-FileHash output\AvvioPC-Pro-Setup.exe -Algorithm SHA256 | Format-List
+          Get-FileHash output\AvvioPC_Pro_USB_Maker.exe -Algorithm SHA256 | Format-List
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AvvioPC-Pro-Setup
-          path: output/AvvioPC-Pro-Setup.exe
+          name: AvvioPC_Pro_USB_Maker
+          path: output/AvvioPC_Pro_USB_Maker.exe
 
       # La release pubblica parte solo quando si crea a mano un tag v* (es. v2.0.0)
       - name: Release
@@ -58,4 +58,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
-          gh release create $tag output/AvvioPC-Pro-Setup.exe --title "AvvioPC Pro Setup $($tag.TrimStart('v'))" --notes-file docs/release-notes.md
+          gh release create $tag output/AvvioPC_Pro_USB_Maker.exe --title "AvvioPC Pro USB Maker $($tag.TrimStart('v'))" --notes-file docs/release-notes.md

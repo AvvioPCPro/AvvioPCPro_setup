@@ -20,8 +20,8 @@ La password dell'account Microsoft del cliente resta salvata 30 giorni, poi vien
 
 ## Per chi sviluppa
 
-- `setup/AvvioPC-Pro-Setup.iss`: script Inno Setup 6.
+- `setup/AvvioPC_Pro_USB_Maker.iss`: script Inno Setup 6.
 - `setup/scripts/`: script PowerShell usati dall'installer (elenco dischi, formattazione, strumenti ed espulsione).
 - `setup/assets/wizard.bmp`: immagine della procedura guidata, recuperata dalla release 1.1.0.
-- Ogni push viene compilato da GitHub Actions (artifact `AvvioPC-Pro-Setup`). Un tag `v*` (per esempio `v2.0.0`) crea la release pubblica.
+- Ogni push viene compilato da GitHub Actions (artifact `AvvioPC_Pro_USB_Maker`). Un tag `v*` (per esempio `v2.0.0`) crea la release pubblica.
 - I file scaricati stanno sul bucket R2 pubblico, nella cartella del pacchetto: `AvvioPC.ppkg` (caricato da `AvvioPC_MasterPipeline`) e `AvvioPC_Tools_Chiavetta.zip` (caricato da `AvvioPC_Pubblica_Strumenti_Chiavetta`). Senza lo zip la chiavetta funziona lo stesso, ma senza strumenti di servizio.

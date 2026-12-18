@@ -1,4 +1,4 @@
-# AvvioPC Pro Setup - strumenti della chiavetta ed espulsione.
+# AvvioPC Pro USB Maker - strumenti della chiavetta ed espulsione.
 # Uso: usb_finish.ps1 -Drive <lettera> [-ToolsZip <zip>] [-Eject] -OutFile <file di uscita>
 # Scrive "TOOLS|<n file>" (o "TOOLS|ERR <messaggio>") e "EJECT|OK" / "EJECT|NO".
 param(
