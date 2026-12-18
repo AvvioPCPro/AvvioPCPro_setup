@@ -7,7 +7,10 @@
 ;   3. formatta la chiavetta (MBR, NTFS, etichetta AVVIOPC), oppure aggiorna una chiavetta
 ;      AVVIOPC esistente senza formattarla;
 ;   4. copia il pacchetto (con verifica SHA-256), il .bat di installazione manuale e gli
-;      strumenti, poi espelle la chiavetta.
+;      strumenti, poi espelle la chiavetta;
+;   5. abbina la chiavetta al negozio: il codice di 6 cifre della web app diventa
+;      AvvioPC_Negozio.ini (ID negozio + chiave della chiavetta) nella radice della chiavetta.
+;      Con quella chiave la chiavetta riceve solo i PC registrati dal proprio negozio.
 ; Il risultato e' la stessa chiavetta di Script\AvvioPC_USB_maker.ps1.
 ;
 ; Compilazione: GitHub Actions (.github/workflows/build.yml) oppure ISCC.exe di Inno Setup 6.
@@ -62,6 +65,7 @@ FinishedLabelNoIcons=La chiavetta e' pronta ed e' stata espulsa: puoi toglierla.
 ExitSetupMessage=La chiavetta non e' ancora pronta.%n%nVuoi uscire?
 
 [Files]
+Source: "scripts\usb_pair.ps1"; Flags: dontcopy
 Source: "scripts\usb_list.ps1"; Flags: dontcopy
 Source: "scripts\usb_format.ps1"; Flags: dontcopy
 Source: "scripts\usb_finish.ps1"; Flags: dontcopy
@@ -70,6 +74,9 @@ Source: "scripts\usb_finish.ps1"; Flags: dontcopy
 const
   PpkgUrl = '{#R2Base}/AvvioPC.ppkg';
   ToolsUrl = '{#R2Base}/AvvioPC_Tools_Chiavetta.zip';
+  { Indirizzo pubblico del backend (lo stesso della web app): non e' un segreto }
+  BackendUrl = 'https://script.google.com/macros/s/AKfycbwRw29rfoRjM5-_4F-G6YviGQtjFgM18xQ4doFVD23I_DICuzp4OeJLbTBMb2V-t98/exec';
+  StoreIniName = 'AvvioPC_Negozio.ini';
   ChunkSize = 4194304;          { 4 MB per blocco di copia }
   BigDiskBytes = 130000000000;  { oltre ~128 GB probabilmente non e' una chiavetta }
   MaxStickBytes = 270000000000; { oltre ~256 GB: disco esterno, mai selezionabile }
@@ -100,6 +107,9 @@ var
   DlLastBytes: Int64;
   DlSpeed: Extended;  { byte al secondo, media mobile }
   Ejected: Boolean;
+  PairPage: TInputQueryWizardPage;
+  PairedStore, PairedKey: String;   { dal codice di abbinamento; vuoti finche' non si abbina }
+  KeepStoreIni: Boolean;            { aggiornamento: tiene l'abbinamento gia' sulla chiavetta }
 
 { ---------------------------------------------------------------- utilita' }
 
@@ -428,6 +438,80 @@ begin
   Result := SaveStringsToFile(Root + 'Avvia_Installazione_Manuale.bat', L, False);
 end;
 
+{ ------------------------------------------------- abbinamento al negozio }
+
+function ExistingStoreIni: String;
+var
+  I: Integer;
+begin
+  Result := '';
+  I := SelectedDisk;
+  if (I >= 0) and UpdateOnlyBox.Checked and (Disks[I].AvvioLetter <> '') and
+     FileExists(Disks[I].AvvioLetter + ':\' + StoreIniName) then
+    Result := Disks[I].AvvioLetter + ':\' + StoreIniName;
+end;
+
+function IsSixDigits(const S: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := Length(S) = 6;
+  for I := 1 to Length(S) do
+    if (S[I] < '0') or (S[I] > '9') then Result := False;
+end;
+
+{ Scambia il codice con ID negozio e chiave (usb_pair.ps1). Il codice vale una volta sola:
+  il risultato resta in memoria e serve anche se poi si riprova a creare la chiavetta. }
+function PairStick(const Code: String): Boolean;
+var
+  OutFile, Res: String;
+  Lines: TArrayOfString;
+  P: Integer;
+begin
+  Result := False;
+  OutFile := ExpandConstant('{tmp}\usb_pair.txt');
+  DeleteFile(OutFile);
+  WaitPage.SetText('Abbinamento al negozio...', 'Controllo il codice con il server di AvvioPC Pro.');
+  WaitPage.Show;
+  try
+    WaitPage.Animate;
+    RunPS('usb_pair.ps1', '-Code ' + Code + ' -Url "' + BackendUrl + '" -OutFile "' + OutFile + '"');
+  finally
+    WaitPage.Hide;
+  end;
+  Res := '';
+  if LoadStringsFromFile(OutFile, Lines) and (GetArrayLength(Lines) > 0) then Res := Trim(Lines[0]);
+  DeleteFile(OutFile);
+  if Copy(Res, 1, 3) = 'OK|' then begin
+    Res := Copy(Res, 4, Length(Res));
+    P := Pos('|', Res);
+    PairedStore := Copy(Res, 1, P - 1);
+    PairedKey := Copy(Res, P + 1, Length(Res));
+    Log('Chiavetta abbinata al negozio ' + PairedStore);
+    Result := (PairedStore <> '') and (Length(PairedKey) = 64);
+  end;
+  if not Result then begin
+    if Copy(Res, 1, 4) = 'ERR|' then Res := Copy(Res, 5, Length(Res)) else Res := 'Nessuna risposta dal server: controlla la connessione a Internet.';
+    MsgBox('Abbinamento non riuscito.' + #13#10#13#10 + Res, mbError, MB_OK);
+    PairedStore := '';
+    PairedKey := '';
+  end;
+end;
+
+function WriteStoreIni(const Root: String): Boolean;
+var
+  L: TArrayOfString;
+begin
+  SetArrayLength(L, 6);
+  L[0] := '; AvvioPC Pro - abbinamento della chiavetta al negozio. Non copiarlo su altre chiavette.';
+  L[1] := '; Se la chiavetta viene persa: nuovo abbinamento e avviso al referente di AvvioPC.';
+  L[2] := '[Cloud]';
+  L[3] := 'store_id=' + PairedStore;
+  L[4] := 'stick_key=' + PairedKey;
+  L[5] := '';
+  Result := SaveStringsToFile(Root + StoreIniName, L, False);
+end;
+
 { ------------------------------------------------------ lavoro principale }
 
 function CreateStick: Boolean;
@@ -502,6 +586,13 @@ begin
     { 4. installazione manuale, strumenti, espulsione }
     ProgressPage.SetText('Copia degli strumenti della chiavetta...', '');
     if not WriteManualBat(Root) then Log('Avvia_Installazione_Manuale.bat non scritto');
+    if not KeepStoreIni then begin
+      if not WriteStoreIni(Root) then begin
+        MsgBox('Non riesco a scrivere l''abbinamento al negozio sulla chiavetta (' + StoreIniName + ').' + #13#10 +
+          'Riprova con l''opzione "aggiorna senza formattare".', mbError, MB_OK);
+        Exit;
+      end;
+    end;
 
     OutFile := ExpandConstant('{tmp}\usb_finish.txt');
     DeleteFile(OutFile);
@@ -561,17 +652,30 @@ begin
     'Cerco i dischi USB collegati a questo PC.');
   ProgressPage := CreateOutputProgressPage('Preparazione della chiavetta',
     'Non togliere la chiavetta e non spegnere il PC.');
+
+  PairPage := CreateInputQueryPage(DiskPage.ID,
+    'Abbinamento al negozio',
+    'La chiavetta ricevera'' solo i PC registrati dal tuo negozio.',
+    'Nella web app AvvioPC Pro apri le impostazioni operatore e tocca "Collega demone di stampa o chiavetta". ' +
+    'Scrivi qui il codice di 6 cifre: vale 10 minuti e si usa una sola volta.');
+  PairPage.Add('Codice di abbinamento:', False);
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID = DiskPage.ID then RefreshDisks;
+  if CurPageID = PairPage.ID then begin
+    if ExistingStoreIni <> '' then
+      PairPage.PromptLabels[0].Caption := 'Codice di abbinamento (vuoto = tieni quello gia'' sulla chiavetta):'
+    else
+      PairPage.PromptLabels[0].Caption := 'Codice di abbinamento:';
+  end;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
   I: Integer;
-  Msg: String;
+  Msg, Code: String;
 begin
   Result := True;
   if CurPageID = DiskPage.ID then begin
@@ -588,6 +692,24 @@ begin
       Msg := Msg + 'Vuoi continuare?';
       Result := MsgBox(Msg, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
     end;
+  end else if CurPageID = PairPage.ID then begin
+    Code := Trim(PairPage.Values[0]);
+    StringChangeEx(Code, ' ', '', True);
+    KeepStoreIni := False;
+    if Code = '' then begin
+      if ExistingStoreIni <> '' then begin
+        KeepStoreIni := True;
+      end else if PairedKey = '' then begin
+        MsgBox('Scrivi il codice di abbinamento che la web app mostra con "Collega demone di stampa o chiavetta".', mbError, MB_OK);
+        Result := False;
+      end;
+    end else if not IsSixDigits(Code) then begin
+      MsgBox('Il codice di abbinamento ha 6 cifre.', mbError, MB_OK);
+      Result := False;
+    end else begin
+      Result := PairStick(Code);
+    end;
+    if Result then PairPage.Values[0] := '';
   end else if CurPageID = wpReady then begin
     Result := CreateStick;
   end;
@@ -604,6 +726,11 @@ begin
     Result := Result + 'aggiornamento senza formattare (unita'' ' + Disks[I].AvvioLetter + ':)'
   else
     Result := Result + 'formattazione NTFS (etichetta AVVIOPC): tutti i dati verranno cancellati';
+  Result := Result + NewLine + NewLine + 'Negozio:' + NewLine + Space;
+  if KeepStoreIni then
+    Result := Result + 'abbinamento gia'' presente sulla chiavetta (non cambia)'
+  else
+    Result := Result + PairedStore + ' (la chiavetta riceve solo i PC di questo negozio)';
   Result := Result + NewLine + NewLine + 'Da scaricare:' + NewLine +
     Space + 'AvvioPC.ppkg (ultima versione pubblicata)' + NewLine +
     Space + 'strumenti della chiavetta (ripristino, installazione programmi, backup, log)';
